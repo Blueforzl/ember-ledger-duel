@@ -1,0 +1,374 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ember Ledger — a suit-combo card duel</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; overflow: hidden; }
+  body {
+    font-family: "Segoe UI", "Trebuchet MS", Verdana, sans-serif;
+    color: #f5ead6;
+    background:
+      radial-gradient(1100px 620px at 50% 38%, rgba(255,140,60,.20), transparent 62%),
+      radial-gradient(900px 700px at 50% 115%, rgba(90,40,160,.28), transparent 60%),
+      repeating-linear-gradient(0deg, rgba(255,220,170,.045) 0 1px, transparent 1px 44px),
+      repeating-linear-gradient(90deg, rgba(255,220,170,.035) 0 1px, transparent 1px 44px),
+      linear-gradient(160deg, #2a1a12 0%, #1c1210 45%, #140f1c 100%);
+  }
+  #app { height: 100%; display: flex; flex-direction: column; }
+  .screen { display: none; flex: 1; min-height: 0; }
+  .screen.active { display: flex; flex-direction: column; }
+  button { font-family: inherit; cursor: pointer; }
+
+  /* ---------- shared bits ---------- */
+  .gold { color: #ffcf7a; }
+  .big-btn {
+    background: linear-gradient(180deg, #ffb03a, #e06a12);
+    color: #2a1402; border: 3px solid #ffe2ae; border-radius: 16px;
+    font-size: 26px; font-weight: 900; letter-spacing: 1px;
+    padding: 14px 42px; box-shadow: 0 8px 26px rgba(255,140,40,.45), inset 0 2px 0 rgba(255,255,255,.55);
+    transition: transform .12s ease, filter .12s ease;
+  }
+  .big-btn:hover { transform: translateY(-2px) scale(1.03); filter: brightness(1.08); }
+  .big-btn:active { transform: translateY(1px) scale(.98); }
+
+  /* ---------- title screen ---------- */
+  #screen-title { align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center; }
+  .title-kicker { font-size: 19px; letter-spacing: 7px; color: #ffcf7a; font-weight: 700; }
+  .game-title {
+    font-size: 104px; font-weight: 900; line-height: .95; letter-spacing: 2px;
+    background: linear-gradient(180deg, #fff3d6 8%, #ffb03a 48%, #e0531a 78%, #8a2f08);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    filter: drop-shadow(0 6px 22px rgba(255,110,30,.45));
+  }
+  .title-sub { font-size: 23px; color: #e8d9bd; max-width: 880px; line-height: 1.35; }
+  .title-sub b { color: #ffcf7a; }
+  .suit-legend { display: flex; gap: 16px; margin: 6px 0 2px; }
+  .legend-card {
+    width: 196px; padding: 14px 10px 12px; border-radius: 16px; text-align: center;
+    background: linear-gradient(180deg, rgba(255,255,255,.10), rgba(0,0,0,.35));
+    border: 2.5px solid var(--suit); box-shadow: 0 0 22px var(--glow);
+  }
+  .legend-card .suit-name { font-size: 27px; font-weight: 900; color: var(--suit); letter-spacing: 1px; }
+  .legend-card .suit-role { font-size: 17px; color: #f5ead6; margin-top: 2px; }
+  .how-to { font-size: 19px; line-height: 1.5; color: #d9c9a8; }
+  .how-to b { color: #fff; }
+  .foe-ladder { font-size: 18px; color: #cbb489; letter-spacing: .4px; }
+  .foe-ladder b { color: #f5ead6; }
+
+  /* ---------- battle top bar ---------- */
+  .topbar {
+    height: 54px; flex: none; display: flex; align-items: center; gap: 22px; padding: 0 22px;
+    background: linear-gradient(180deg, rgba(0,0,0,.55), rgba(0,0,0,.25));
+    border-bottom: 2px solid rgba(255,190,100,.35);
+  }
+  .topbar .logo { font-size: 27px; font-weight: 900; letter-spacing: 1.5px; color: #ffb03a; }
+  .topbar .stage-name { font-size: 21px; font-weight: 700; color: #f5ead6; }
+  .topbar .spacer { flex: 1; }
+  .topbar .meta { font-size: 19px; color: #d9c9a8; }
+  .topbar .meta b { color: #fff; font-size: 22px; }
+  .mute-btn {
+    background: rgba(255,255,255,.08); color: #f5ead6; border: 2px solid rgba(255,210,150,.5);
+    border-radius: 10px; font-size: 17px; font-weight: 700; padding: 5px 14px;
+  }
+
+  /* ---------- foe row ---------- */
+  .foe-row { flex: none; display: flex; align-items: stretch; gap: 18px; padding: 14px 22px 4px; }
+  .fighter-panel {
+    width: 292px; flex: none; border-radius: 18px; padding: 12px 15px;
+    background: linear-gradient(180deg, rgba(255,255,255,.09), rgba(0,0,0,.42));
+    border: 2.5px solid var(--suit, #ffcf7a); box-shadow: 0 0 24px var(--glow, rgba(255,190,100,.3));
+    display: flex; gap: 14px; align-items: center; position: relative;
+  }
+  .fighter-sigil {
+    width: 64px; height: 64px; flex: none; border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, rgba(255,255,255,.35), rgba(0,0,0,.45) 70%);
+    border: 3px solid var(--suit, #ffcf7a);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .fighter-name { font-size: 24px; font-weight: 900; line-height: 1.05; white-space: nowrap; }
+  .fighter-title { font-size: 15px; color: #d9c9a8; margin: 2px 0 6px; }
+  .hp-line { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; }
+  .hp-big { font-size: 42px; font-weight: 900; line-height: 1; color: #fff; text-shadow: 0 3px 10px rgba(0,0,0,.6); }
+  .hp-max { font-size: 17px; color: #d9c9a8; font-weight: 700; white-space: nowrap; }
+  .shield-chip {
+    font-size: 18px; font-weight: 900; color: #bfe9ff; background: rgba(47,182,255,.22);
+    border: 2px solid #2fb6ff; border-radius: 999px; padding: 2px 10px; white-space: nowrap;
+  }
+  .hp-bar { height: 13px; border-radius: 7px; background: rgba(0,0,0,.55); border: 1.5px solid rgba(255,255,255,.35); overflow: hidden; margin-top: 7px; width: 172px; }
+  .hp-fill { height: 100%; border-radius: 7px; background: linear-gradient(90deg, #ff5a3c, #ffb03a); transition: width .45s ease; }
+  .hp-fill.player { background: linear-gradient(90deg, #2fd97e, #b6f09a); }
+
+  .foe-hand-zone { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px; }
+  .zone-label { font-size: 16px; letter-spacing: 3px; font-weight: 800; color: #d9c9a8; }
+  .foe-hand { display: flex; }
+  .card-back {
+    width: 74px; height: 104px; border-radius: 10px; margin: 0 -9px;
+    background:
+      radial-gradient(circle at 50% 42%, rgba(255,176,58,.5), transparent 46%),
+      repeating-linear-gradient(45deg, rgba(255,210,150,.16) 0 5px, transparent 5px 11px),
+      linear-gradient(160deg, #4a2410, #241016 70%);
+    border: 2.5px solid #ffcf7a; box-shadow: 0 8px 18px rgba(0,0,0,.55);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 34px; color: #ffcf7a; font-weight: 900;
+    transform: rotate(var(--tilt, 0deg)) translateY(var(--lift, 0px));
+  }
+
+  .intent-banner {
+    width: 372px; flex: none; border-radius: 18px; padding: 12px 20px;
+    background: linear-gradient(180deg, rgba(255,70,40,.30), rgba(60,8,4,.55));
+    border: 3px solid #ff6a4a; box-shadow: 0 0 26px rgba(255,90,50,.4);
+    display: flex; gap: 16px; align-items: center;
+  }
+  .intent-banner.calm { background: linear-gradient(180deg, rgba(47,182,255,.26), rgba(6,30,60,.55)); border-color: #2fb6ff; box-shadow: 0 0 26px rgba(47,182,255,.35); }
+  .intent-banner.heavy { animation: intentPulse .8s ease-in-out infinite alternate; }
+  @keyframes intentPulse { from { box-shadow: 0 0 14px rgba(255,60,30,.5); } to { box-shadow: 0 0 40px rgba(255,60,30,.95); } }
+  .intent-icon { flex: none; }
+  .intent-kicker { font-size: 13.5px; letter-spacing: 2.2px; font-weight: 800; color: #ffd9c9; white-space: nowrap; }
+  .intent-main { font-size: 36px; font-weight: 900; line-height: 1.05; color: #fff; }
+  .intent-advice { font-size: 16.5px; color: #ffe6d6; margin-top: 3px; line-height: 1.25; }
+
+  /* ---------- table strip ---------- */
+  .table-strip { flex: 1; min-height: 108px; display: flex; align-items: center; gap: 22px; padding: 4px 22px; }
+  .last-played { display: flex; align-items: center; gap: 10px; width: 292px; flex: none; }
+  .mini-card {
+    width: 62px; height: 86px; border-radius: 9px; padding: 5px 6px; position: relative;
+    background: linear-gradient(180deg, var(--deep), #17101c 78%);
+    border: 2.5px solid var(--suit); box-shadow: 0 6px 14px rgba(0,0,0,.5);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+    animation: miniIn .35s ease both;
+  }
+  @keyframes miniIn { from { transform: translateY(16px) rotate(-4deg); opacity: 0; } to { transform: none; opacity: 1; } }
+  .mini-card .mini-num { font-size: 30px; font-weight: 900; color: #fff; line-height: 1; }
+  .mini-card .mini-name { font-size: 10.5px; font-weight: 800; color: #f5ead6; text-align: center; line-height: 1.1; }
+  .last-played .zone-label { writing-mode: initial; }
+
+  .combo-meter { flex: 1; text-align: center; }
+  .combo-big { font-size: 52px; font-weight: 900; line-height: 1; color: #5a4a38; letter-spacing: 1px; white-space: nowrap; }
+  .combo-big.live { color: var(--suit, #ffb03a); text-shadow: 0 0 26px var(--glow, rgba(255,160,60,.7)); animation: comboPop .4s ease both; }
+  @keyframes comboPop { 0% { transform: scale(1.45); } 100% { transform: scale(1); } }
+  .combo-note { font-size: 17px; color: #d9c9a8; margin-top: 3px; }
+  .battle-log { font-size: 20px; font-weight: 700; color: #fff3d6; text-align: center; margin-top: 5px; min-height: 26px; }
+  .pile-counts { width: 300px; flex: none; text-align: right; font-size: 19px; color: #d9c9a8; line-height: 1.55; }
+  .pile-counts b { color: #fff; font-size: 23px; }
+
+  /* ---------- player row & hand ---------- */
+  .player-row { flex: none; display: flex; align-items: flex-end; gap: 14px; padding: 2px 18px 6px; }
+  .energy-line { display: flex; align-items: center; gap: 3px; margin-top: 8px; }
+  .energy-orb {
+    width: 17px; height: 17px; border-radius: 50%; flex: none;
+    background: radial-gradient(circle at 35% 30%, #fff6cf, #ffb03a 55%, #b85c08);
+    border: 2px solid #ffe2ae; box-shadow: 0 0 12px rgba(255,176,58,.8);
+  }
+  .energy-orb.spent { background: radial-gradient(circle at 35% 30%, #6b5a44, #33291d 70%); border-color: #6b5a44; box-shadow: none; }
+  .energy-text { font-size: 19px; font-weight: 900; color: #ffcf7a; margin-left: 6px; white-space: nowrap; }
+
+  .hand { flex: 1; display: flex; justify-content: center; gap: 10px; min-height: 212px; align-items: flex-end; }
+  .card {
+    width: 134px; height: 200px; border-radius: 16px; position: relative; flex: none;
+    background: linear-gradient(180deg, var(--deep) 0%, #1d1424 62%, #120c18 100%);
+    border: 3.5px solid var(--suit);
+    box-shadow: 0 12px 26px rgba(0,0,0,.6), 0 0 16px var(--glow);
+    padding: 10px 11px 9px; text-align: center; color: #f5ead6;
+    display: flex; flex-direction: column; align-items: center;
+    transition: transform .16s ease, box-shadow .16s ease, filter .16s ease;
+    animation: dealIn .45s cubic-bezier(.2,.9,.3,1.2) both;
+    animation-delay: var(--deal-delay, 0s);
+  }
+  @keyframes dealIn {
+    from { transform: translateY(90px) rotate(5deg) scale(.85); opacity: 0; }
+    to { transform: none; opacity: 1; }
+  }
+  /* Six or seven cards in hand (after draw effects): shrink to fit the table. */
+  .hand.many { gap: 7px; }
+  .hand.many .card { width: 108px; height: 178px; padding: 8px 7px; }
+  .hand.many .card-big-num { font-size: 48px; }
+  .hand.many .card-name { font-size: 16px; }
+  .hand.many .card-text { font-size: 12px; }
+  .card.playable:hover, .card.playable:focus-visible {
+    transform: translateY(-26px) scale(1.06) rotate(-1deg);
+    box-shadow: 0 26px 40px rgba(0,0,0,.65), 0 0 34px var(--glow);
+    z-index: 3; outline: none;
+  }
+  .card.unaffordable { filter: grayscale(.75) brightness(.62); }
+  .card.redraw-target { outline: 4px dashed #2fb6ff; outline-offset: 3px; }
+  .card-cost {
+    position: absolute; top: -12px; left: -12px; width: 44px; height: 44px; border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, #fff6cf, #ffb03a 55%, #b85c08);
+    border: 3px solid #ffe2ae; color: #2a1402;
+    font-size: 25px; font-weight: 900; display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 5px 14px rgba(0,0,0,.55); z-index: 2;
+  }
+  .card-suit-row { display: flex; align-items: center; gap: 6px; margin-top: 2px; }
+  .card-suit-name { font-size: 14px; font-weight: 900; letter-spacing: 2px; color: var(--suit); }
+  .card-big-num { font-size: 62px; font-weight: 900; line-height: 1.02; color: #fff; text-shadow: 0 4px 16px var(--glow); margin-top: 2px; }
+  .card-kind { font-size: 14px; font-weight: 900; letter-spacing: 3px; color: var(--suit); }
+  .card-name { font-size: 19px; font-weight: 900; line-height: 1.08; margin-top: 5px; }
+  .card-text { font-size: 13.5px; line-height: 1.28; color: #e8d9bd; margin-top: 4px; flex: 1; }
+  .card-key {
+    font-size: 13.5px; font-weight: 800; color: #17101c; background: #ffcf7a;
+    border-radius: 6px; padding: 1.5px 9px; letter-spacing: 1px;
+  }
+  .combo-badge {
+    position: absolute; top: -14px; right: -9px; z-index: 2;
+    background: linear-gradient(180deg, #ff8a3c, #d63c08); color: #fff;
+    border: 3px solid #ffd9ae; border-radius: 999px;
+    font-size: 16.5px; font-weight: 900; padding: 2px 10px; white-space: nowrap;
+    box-shadow: 0 6px 16px rgba(255,90,30,.6); transform: rotate(6deg);
+  }
+
+  .action-col { width: 198px; flex: none; display: flex; flex-direction: column; gap: 12px; align-items: stretch; padding-bottom: 8px; }
+  .end-turn-btn {
+    background: linear-gradient(180deg, #ffb03a, #e06a12); color: #2a1402;
+    border: 3px solid #ffe2ae; border-radius: 16px;
+    font-size: 24px; font-weight: 900; letter-spacing: .5px; padding: 17px 6px; white-space: nowrap;
+    box-shadow: 0 8px 26px rgba(255,140,40,.45), inset 0 2px 0 rgba(255,255,255,.55);
+    transition: transform .12s ease, filter .12s ease;
+  }
+  .end-turn-btn:hover { transform: translateY(-2px); filter: brightness(1.08); }
+  .redraw-btn {
+    background: rgba(47,182,255,.16); color: #bfe9ff; border: 2.5px solid #2fb6ff;
+    border-radius: 14px; font-size: 16.5px; font-weight: 800; padding: 11px 6px; line-height: 1.25;
+    transition: filter .12s ease, transform .12s ease;
+  }
+  .redraw-btn:hover:not(:disabled) { filter: brightness(1.3); transform: translateY(-1px); }
+  .redraw-btn:disabled { opacity: .38; cursor: default; }
+  .redraw-btn.armed { background: #2fb6ff; color: #04263d; }
+
+  .hintbar {
+    flex: none; height: 40px; display: flex; align-items: center; justify-content: center; gap: 26px;
+    font-size: 16.5px; color: #cbb489; background: rgba(0,0,0,.35);
+    border-top: 1.5px solid rgba(255,190,100,.25);
+  }
+  .hintbar b { color: #fff3d6; background: rgba(255,255,255,.13); border-radius: 5px; padding: 0 8px; }
+
+  /* ---------- floaters & shake ---------- */
+  .floater {
+    position: fixed; z-index: 40; pointer-events: none;
+    font-size: 52px; font-weight: 900; color: #ff6a4a;
+    text-shadow: 0 3px 0 #4a0d02, 0 8px 22px rgba(0,0,0,.7);
+    animation: floatUp 1.15s ease-out both; transform: translate(-50%, -50%);
+  }
+  .floater.good { color: #5df09a; text-shadow: 0 3px 0 #063d1e, 0 8px 22px rgba(0,0,0,.7); }
+  .floater.shieldy { color: #7ad4ff; text-shadow: 0 3px 0 #06304d, 0 8px 22px rgba(0,0,0,.7); }
+  @keyframes floatUp {
+    0% { opacity: 0; transform: translate(-50%,-30%) scale(.6); }
+    18% { opacity: 1; transform: translate(-50%,-60%) scale(1.18); }
+    100% { opacity: 0; transform: translate(-50%,-190%) scale(1); }
+  }
+  .shake { animation: shakeIt .45s ease; }
+  @keyframes shakeIt {
+    0%,100% { transform: none; } 20% { transform: translateX(-9px) rotate(-1deg); }
+    45% { transform: translateX(8px); } 70% { transform: translateX(-5px); }
+  }
+  .flash-good { animation: flashGood .6s ease; }
+  @keyframes flashGood { 0% { filter: brightness(1.9); } 100% { filter: none; } }
+
+  /* ---------- end screens ---------- */
+  #screen-end { align-items: center; justify-content: center; gap: 16px; padding: 26px; text-align: center; position: relative; }
+  .end-kicker { font-size: 20px; letter-spacing: 7px; font-weight: 800; color: #ffcf7a; }
+  .end-title { font-size: 128px; font-weight: 900; line-height: .95; letter-spacing: 3px; }
+  .end-title.win {
+    background: linear-gradient(180deg, #fff8e0, #ffcf5a 45%, #e07b12);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    filter: drop-shadow(0 8px 30px rgba(255,180,60,.55));
+  }
+  .end-title.lose { color: #8d93a8; text-shadow: 0 8px 30px rgba(0,0,0,.8); }
+  .end-sub { font-size: 24px; color: #e8d9bd; max-width: 860px; line-height: 1.4; }
+  .stat-grid { display: flex; gap: 16px; margin: 8px 0; }
+  .stat-box {
+    width: 186px; padding: 16px 8px 13px; border-radius: 16px;
+    background: linear-gradient(180deg, rgba(255,255,255,.10), rgba(0,0,0,.4));
+    border: 2.5px solid rgba(255,207,122,.65);
+  }
+  .stat-num { font-size: 52px; font-weight: 900; color: #fff; line-height: 1; }
+  .stat-label { font-size: 15.5px; letter-spacing: 2px; font-weight: 800; color: #ffcf7a; margin-top: 6px; }
+  .confetti { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+  .confetti i {
+    position: absolute; top: -24px; width: 13px; height: 20px; border-radius: 3px;
+    animation: confettiFall linear both;
+  }
+  @keyframes confettiFall {
+    0% { transform: translateY(0) rotate(0deg); opacity: 1; }
+    100% { transform: translateY(860px) rotate(720deg); opacity: .15; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+
+  <!-- Title screen -->
+  <section id="screen-title" class="screen">
+    <div class="title-kicker">A SUIT-COMBO CARD DUEL</div>
+    <h1 class="game-title">EMBER<br>LEDGER</h1>
+    <p class="title-sub">Chain cards of one suit to multiply their power — <b>×2, then ×3</b> —
+      but every switch resets the chain. Your foe's next move is always shown: race it, shield it, or heal through it.</p>
+    <div class="suit-legend" id="suit-legend"></div>
+    <p class="how-to"><b>Click</b> a card or press <b>1–5</b> to play it · <b>Space</b> ends your turn ·
+      <b>R</b> redraws one card · Star cards are <b>wild</b> and never break a chain</p>
+    <button id="start-btn" class="big-btn">▶ &nbsp;OPEN THE LEDGER</button>
+    <p class="foe-ladder">Three foes await: <b>Ember Acolyte</b> → <b>Tide Warden</b> → <b>Star Tyrant</b></p>
+  </section>
+
+  <!-- Battle screen -->
+  <section id="screen-battle" class="screen">
+    <div class="topbar">
+      <span class="logo">🔥 EMBER LEDGER</span>
+      <span class="stage-name" id="stage-name"></span>
+      <span class="spacer"></span>
+      <span class="meta" id="turn-meta"></span>
+      <button id="mute-btn" class="mute-btn">Sound: on</button>
+    </div>
+
+    <div class="foe-row">
+      <div class="fighter-panel" id="foe-panel"></div>
+      <div class="foe-hand-zone">
+        <div class="zone-label" id="foe-hand-label"></div>
+        <div class="foe-hand" id="foe-hand"></div>
+      </div>
+      <div class="intent-banner" id="intent-banner"></div>
+    </div>
+
+    <div class="table-strip">
+      <div class="last-played" id="last-played"></div>
+      <div class="combo-meter">
+        <div class="combo-big" id="combo-big">COMBO ×1</div>
+        <div class="combo-note" id="combo-note"></div>
+        <div class="battle-log" id="battle-log"></div>
+      </div>
+      <div class="pile-counts" id="pile-counts"></div>
+    </div>
+
+    <div class="player-row">
+      <div class="fighter-panel" id="player-panel"></div>
+      <div class="hand" id="hand"></div>
+      <div class="action-col">
+        <button id="end-turn-btn" class="end-turn-btn">END TURN ⏭</button>
+        <button id="redraw-btn" class="redraw-btn"></button>
+      </div>
+    </div>
+
+    <div class="hintbar">
+      <span><b>1–5</b> play card</span>
+      <span><b>Space</b> end turn</span>
+      <span><b>R</b> redraw one card</span>
+      <span>Same suit in a row = <b>×2 / ×3</b> power · Star is wild</span>
+    </div>
+  </section>
+
+  <!-- Victory / defeat / stage-clear screen -->
+  <section id="screen-end" class="screen">
+    <div class="confetti" id="confetti"></div>
+    <div class="end-kicker" id="end-kicker"></div>
+    <h1 class="end-title" id="end-title"></h1>
+    <p class="end-sub" id="end-sub"></p>
+    <div class="stat-grid" id="stat-grid"></div>
+    <button id="again-btn" class="big-btn"></button>
+  </section>
+
+</div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
